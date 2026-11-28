@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import mimetypes
 import os
 import sys
 import threading
@@ -43,6 +44,7 @@ from core.scanner import find_skill, read_skill_content, scan_all_skills
 from core.toggler import ToggleError, set_skill_enabled
 
 INDEX_HTML_PATH = Path(__file__).parent / "index.html"
+DIST_DIR = Path(__file__).parent / "dist"
 
 
 class SkillManagerHandler(BaseHTTPRequestHandler):
@@ -93,11 +95,26 @@ class SkillManagerHandler(BaseHTTPRequestHandler):
         query = urllib.parse.parse_qs(parsed.query)
 
         if path in ("/", "/index.html"):
-            if not INDEX_HTML_PATH.is_file():
+            dist_index = DIST_DIR / "index.html"
+            target_index = dist_index if dist_index.is_file() else INDEX_HTML_PATH
+            if not target_index.is_file():
                 self._send_json({"error": "index.html not found"}, HTTPStatus.NOT_FOUND)
                 return
-            self._send_html(INDEX_HTML_PATH.read_bytes())
+            self._send_html(target_index.read_bytes())
             return
+
+        if not path.startswith("/api/") and DIST_DIR.is_dir():
+            rel = path.lstrip("/")
+            candidate = (DIST_DIR / rel).resolve()
+            if str(candidate).startswith(str(DIST_DIR.resolve())) and candidate.is_file():
+                ctype, _ = mimetypes.guess_type(str(candidate))
+                data = candidate.read_bytes()
+                self.send_response(HTTPStatus.OK)
+                self.send_header("Content-Type", ctype or "application/octet-stream")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+                return
 
         if path == "/api/config":
             cfg = load_config()

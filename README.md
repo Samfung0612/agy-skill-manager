@@ -34,13 +34,27 @@ git clone <your-repo-url>
 cd agy-skill-manager
 ```
 
-### 1. Launch the Web UI
+### 1. Build & Launch the Web UI (React + Ant Design)
 
 ```bash
+# Build the React + Ant Design frontend (Node.js 20+ required)
+cd frontend && npm install && npm run build && cd ..
+
+# Start the local server (serves web/dist automatically; falls back to web/index.html if unbuilt)
 python3 ./agy_skills.py serve
 ```
 
 Opens at `http://127.0.0.1:8765`. On first run, use the onboarding banner at the top of the dashboard to point to your Central Skill Library folder.
+
+For frontend hot-reload development:
+
+```bash
+# Terminal 1: Python API server
+python3 ./agy_skills.py serve --no-open
+
+# Terminal 2: Vite dev server (proxies /api/* to 127.0.0.1:8765)
+cd frontend && npm run dev
+```
 
 To stop the server, click **Stop Server** in the top-right corner of the Web UI, or run:
 
