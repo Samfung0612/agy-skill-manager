@@ -2,11 +2,14 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import { App as AntApp, ConfigProvider, theme } from "antd";
 import App from "./App";
+import { I18nProvider, useI18n } from "./i18n";
 import "./styles.css";
 
-ReactDOM.createRoot(document.getElementById("root")!).render(
-  <React.StrictMode>
+function Root() {
+  const { antdLocale } = useI18n();
+  return (
     <ConfigProvider
+      locale={antdLocale}
       theme={{
         algorithm: theme.darkAlgorithm,
         token: {
@@ -25,5 +28,13 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
         <App />
       </AntApp>
     </ConfigProvider>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")!).render(
+  <React.StrictMode>
+    <I18nProvider>
+      <Root />
+    </I18nProvider>
   </React.StrictMode>
 );

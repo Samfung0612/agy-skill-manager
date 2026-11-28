@@ -17,6 +17,7 @@ import {
   Popconfirm,
   Row,
   Segmented,
+  Select,
   Space,
   Statistic,
   Switch,
@@ -36,6 +37,7 @@ import {
   DeleteOutlined,
   ExclamationCircleOutlined,
   FolderOpenOutlined,
+  GlobalOutlined,
   LinkOutlined,
   PlusOutlined,
   PoweroffOutlined,
@@ -55,6 +57,7 @@ import {
   SkillInfo,
   SkillsResponse,
 } from "./api";
+import { LangCode, useI18n } from "./i18n";
 
 const { Header, Sider, Content } = Layout;
 const { Title, Text, Paragraph } = Typography;
@@ -65,23 +68,9 @@ function stripFrontmatter(md: string): string {
   return md.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, "");
 }
 
-function scopeTag(scope: SkillInfo["scope"], sourceName?: string | null) {
-  switch (scope) {
-    case "library":
-      return <Tag color="cyan">Library</Tag>;
-    case "target_local":
-      return <Tag color="gold">Local · {sourceName}</Tag>;
-    case "builtin":
-      return <Tag color="geekblue">Built-in</Tag>;
-    case "plugin":
-      return <Tag color="purple">Plugin · {sourceName}</Tag>;
-    case "workspace":
-      return <Tag color="green">Workspace</Tag>;
-  }
-}
-
 export default function App() {
   const { message } = AntApp.useApp();
+  const { lang, setLang, t } = useI18n();
 
   const [nav, setNav] = useState<NavKey>("skills");
   const [loading, setLoading] = useState(false);
@@ -110,6 +99,21 @@ export default function App() {
   const [gitDiff, setGitDiff] = useState<string | null>(null);
   const [gitBusy, setGitBusy] = useState(false);
 
+  const renderScopeTag = (scope: SkillInfo["scope"], sourceName?: string | null) => {
+    switch (scope) {
+      case "library":
+        return <Tag color="cyan">{t("scope.library")}</Tag>;
+      case "target_local":
+        return <Tag color="gold">{t("scope.local", { source: sourceName || "" })}</Tag>;
+      case "builtin":
+        return <Tag color="geekblue">{t("scope.builtin")}</Tag>;
+      case "plugin":
+        return <Tag color="purple">{t("scope.plugin", { source: sourceName || "" })}</Tag>;
+      case "workspace":
+        return <Tag color="green">{t("scope.workspace")}</Tag>;
+    }
+  };
+
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
@@ -124,11 +128,11 @@ export default function App() {
       setGitCommits(gt.commits || []);
       setLibInput((prev) => prev || cfg.library_path || "");
     } catch (err) {
-      message.error(err instanceof Error ? err.message : "Failed to load data");
+      message.error(err instanceof Error ? err.message : t("msg.loadFailed"));
     } finally {
       setLoading(false);
     }
-  }, [message]);
+  }, [message, t]);
 
   useEffect(() => {
     loadAll();
@@ -154,14 +158,18 @@ export default function App() {
       const full = await api.getSkillDetail(skill.id);
       setSelectedSkill(full);
     } catch (err) {
-      message.error(err instanceof Error ? err.message : "Failed to load skill");
+      message.error(err instanceof Error ? err.message : t("msg.loadFailed"));
     }
   };
 
   const handleToggleTarget = async (folderName: string, targetId: string, enabled: boolean) => {
     try {
       await api.toggleTargetSkill(targetId, folderName, enabled);
-      message.success(`${folderName} ${enabled ? "linked to" : "unlinked from"} ${targetId}`);
+      message.success(
+        enabled
+          ? t("msg.linked", { skill: folderName, target: targetId })
+          : t("msg.unlinked", { skill: folderName, target: targetId })
+      );
       await loadAll();
       if (selectedSkill && selectedSkill.folder_name === folderName) {
         const full = await api.getSkillDetail(selectedSkill.id);
@@ -174,12 +182,12 @@ export default function App() {
 
   const handleSaveLibrary = async (pathVal: string) => {
     if (!pathVal.trim()) {
-      message.warning("Please enter a Central Skill Library path");
+      message.warning(t("msg.enterLibrary"));
       return;
     }
     try {
       await api.setLibraryPath(pathVal.trim());
-      message.success("Central Skill Library updated");
+      message.success(t("msg.librarySaved"));
       await loadAll();
     } catch (err) {
       message.error(err instanceof Error ? err.message : "Failed to save library path");
@@ -190,7 +198,7 @@ export default function App() {
     try {
       await api.addTarget(values);
       targetForm.resetFields();
-      message.success(`Added target: ${values.name}`);
+      message.success(t("msg.targetAdded", { name: values.name }));
       await loadAll();
     } catch (err) {
       message.error(err instanceof Error ? err.message : "Failed to add target");
@@ -200,7 +208,7 @@ export default function App() {
   const handleRemoveTarget = async (id: string) => {
     try {
       await api.removeTarget(id);
-      message.info(`Removed target: ${id}`);
+      message.info(t("msg.targetRemoved", { id }));
       await loadAll();
     } catch (err) {
       message.error(err instanceof Error ? err.message : "Failed to remove target");
@@ -269,12 +277,9 @@ export default function App() {
         <Card style={{ maxWidth: 460 }}>
           <CheckCircleOutlined style={{ fontSize: 40, color: "#34d399", marginBottom: 12 }} />
           <Title level={3} style={{ marginTop: 0 }}>
-            Server Stopped
+            {t("stopped.title")}
           </Title>
-          <Paragraph type="secondary">
-            You can safely close this tab, or run <code>python3 ./agy_skills.py serve</code> to
-            start it again.
-          </Paragraph>
+          <Paragraph type="secondary">{t("stopped.desc")}</Paragraph>
         </Card>
       </div>
     );
@@ -287,7 +292,7 @@ export default function App() {
   return (
     <Layout style={{ minHeight: "100vh" }}>
       <Sider
-        width={230}
+        width={235}
         breakpoint="lg"
         collapsedWidth={64}
         style={{ borderRight: "1px solid #26344b", background: "#0f172a" }}
@@ -309,9 +314,11 @@ export default function App() {
             SM
           </div>
           <div style={{ overflow: "hidden" }}>
-            <div style={{ fontWeight: 700, fontSize: 14, whiteSpace: "nowrap" }}>Skill Manager</div>
+            <div style={{ fontWeight: 700, fontSize: 14, whiteSpace: "nowrap" }}>
+              {t("app.title")}
+            </div>
             <div style={{ fontSize: 11, color: "#94a3b8", whiteSpace: "nowrap" }}>
-              Agent-Agnostic Hub
+              {t("app.subtitle")}
             </div>
           </div>
         </div>
@@ -326,19 +333,19 @@ export default function App() {
             {
               key: "skills",
               icon: <AppstoreOutlined />,
-              label: `Skills (${skillsData?.counts.total ?? 0})`,
+              label: `${t("nav.skills")} (${skillsData?.counts.total ?? 0})`,
             },
             {
               key: "targets",
               icon: <SettingOutlined />,
-              label: `Targets (${targets.length})`,
+              label: `${t("nav.targets")} (${targets.length})`,
             },
             {
               key: "git",
               icon: <BranchesOutlined />,
               label: (
                 <Space size={6}>
-                  <span>Git Sync</span>
+                  <span>{t("nav.git")}</span>
                   {secretWarnings.length > 0 ? (
                     <Badge status="error" />
                   ) : changeCount > 0 ? (
@@ -350,7 +357,7 @@ export default function App() {
             {
               key: "discover",
               icon: <CompassOutlined />,
-              label: "Discover (Phase 2)",
+              label: t("nav.discover"),
             },
           ]}
         />
@@ -372,23 +379,35 @@ export default function App() {
             <FolderOpenOutlined style={{ color: "#38bdf8" }} />
             <Text type="secondary" style={{ fontSize: 12.5 }}>
               {skillsData?.library_configured
-                ? `Library: ${skillsData.library_path}`
-                : "Central Skill Library not configured"}
+                ? t("header.library", { path: skillsData.library_path })
+                : t("header.libraryUnset")}
             </Text>
           </Space>
 
           <Space>
+            <Select<LangCode>
+              size="middle"
+              value={lang}
+              onChange={(v) => setLang(v)}
+              suffixIcon={<GlobalOutlined />}
+              style={{ width: 112 }}
+              options={[
+                { value: "en", label: "English" },
+                { value: "zh-HK", label: "繁體中文" },
+                { value: "zh-CN", label: "简体中文" },
+              ]}
+            />
             <Button icon={<ReloadOutlined />} onClick={loadAll} loading={loading}>
-              Refresh
+              {t("header.refresh")}
             </Button>
             <Popconfirm
-              title="Stop local Skill Manager server?"
-              okText="Stop"
+              title={t("header.stopConfirm")}
+              okText={t("header.stopOk")}
               okButtonProps={{ danger: true }}
               onConfirm={handleShutdown}
             >
               <Button danger icon={<PoweroffOutlined />}>
-                Stop Server
+                {t("header.stopServer")}
               </Button>
             </Popconfirm>
           </Space>
@@ -400,17 +419,17 @@ export default function App() {
               type="info"
               showIcon
               style={{ marginBottom: 20 }}
-              message="Set your Central Skill Library (Single Source of Truth)"
+              message={t("onboarding.title")}
               description={
                 <Space.Compact style={{ width: "100%", maxWidth: 640, marginTop: 8 }}>
                   <Input
                     value={libInput}
                     onChange={(e) => setLibInput(e.target.value)}
-                    placeholder="e.g. ~/path/to/your-skills-repo"
+                    placeholder={t("onboarding.placeholder")}
                     onPressEnter={() => handleSaveLibrary(libInput)}
                   />
                   <Button type="primary" onClick={() => handleSaveLibrary(libInput)}>
-                    Save &amp; Scan
+                    {t("onboarding.save")}
                   </Button>
                 </Space.Compact>
               }
@@ -422,27 +441,47 @@ export default function App() {
               <Row gutter={[14, 14]} style={{ marginBottom: 20 }}>
                 <Col xs={12} sm={8} md={4}>
                   <Card size="small">
-                    <Statistic title="Library" value={skillsData?.counts.library ?? 0} valueStyle={{ color: "#38bdf8" }} />
+                    <Statistic
+                      title={t("stats.library")}
+                      value={skillsData?.counts.library ?? 0}
+                      valueStyle={{ color: "#38bdf8" }}
+                    />
                   </Card>
                 </Col>
                 <Col xs={12} sm={8} md={4}>
                   <Card size="small">
-                    <Statistic title="Targets" value={targets.length} valueStyle={{ color: "#34d399" }} />
+                    <Statistic
+                      title={t("stats.targets")}
+                      value={targets.length}
+                      valueStyle={{ color: "#34d399" }}
+                    />
                   </Card>
                 </Col>
                 <Col xs={12} sm={8} md={4}>
                   <Card size="small">
-                    <Statistic title="Local Unmigrated" value={skillsData?.counts.target_local ?? 0} valueStyle={{ color: "#fbbf24" }} />
+                    <Statistic
+                      title={t("stats.localUnmigrated")}
+                      value={skillsData?.counts.target_local ?? 0}
+                      valueStyle={{ color: "#fbbf24" }}
+                    />
                   </Card>
                 </Col>
                 <Col xs={12} sm={8} md={4}>
                   <Card size="small">
-                    <Statistic title="Built-in" value={skillsData?.counts.builtin ?? 0} valueStyle={{ color: "#818cf8" }} />
+                    <Statistic
+                      title={t("stats.builtin")}
+                      value={skillsData?.counts.builtin ?? 0}
+                      valueStyle={{ color: "#818cf8" }}
+                    />
                   </Card>
                 </Col>
                 <Col xs={12} sm={8} md={4}>
                   <Card size="small">
-                    <Statistic title="Plugins" value={skillsData?.counts.plugin ?? 0} valueStyle={{ color: "#c084fc" }} />
+                    <Statistic
+                      title={t("stats.plugins")}
+                      value={skillsData?.counts.plugin ?? 0}
+                      valueStyle={{ color: "#c084fc" }}
+                    />
                   </Card>
                 </Col>
               </Row>
@@ -451,7 +490,7 @@ export default function App() {
                 <Input
                   allowClear
                   prefix={<SearchOutlined />}
-                  placeholder="Search skill name, description, source..."
+                  placeholder={t("skills.searchPlaceholder")}
                   style={{ width: 340 }}
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
@@ -460,18 +499,18 @@ export default function App() {
                   value={scopeFilter}
                   onChange={(v) => setScopeFilter(String(v))}
                   options={[
-                    { label: "All", value: "all" },
-                    { label: "Library", value: "library" },
-                    { label: "Target Local", value: "target_local" },
-                    { label: "Built-in", value: "builtin" },
-                    { label: "Plugin", value: "plugin" },
+                    { label: t("skills.filter.all"), value: "all" },
+                    { label: t("skills.filter.library"), value: "library" },
+                    { label: t("skills.filter.target_local"), value: "target_local" },
+                    { label: t("skills.filter.builtin"), value: "builtin" },
+                    { label: t("skills.filter.plugin"), value: "plugin" },
                   ]}
                 />
               </Space>
 
               {filteredSkills.length === 0 ? (
                 <Card>
-                  <Empty description="No skills matched your filter." />
+                  <Empty description={t("skills.empty")} />
                 </Card>
               ) : (
                 <Row gutter={[14, 14]}>
@@ -495,7 +534,7 @@ export default function App() {
                               </Text>
                             </div>
                           </div>
-                          <div>{scopeTag(skill.scope, skill.source_name)}</div>
+                          <div>{renderScopeTag(skill.scope, skill.source_name)}</div>
                         </div>
 
                         <Paragraph
@@ -508,13 +547,13 @@ export default function App() {
 
                         {skill.scope === "library" && targets.length > 0 && (
                           <Space wrap size={[6, 6]} onClick={(e) => e.stopPropagation()}>
-                            {targets.map((t) => {
-                              const st = skill.targets?.[t.id]?.state || "unlinked";
+                            {targets.map((tgt) => {
+                              const st = skill.targets?.[tgt.id]?.state || "unlinked";
                               if (st === "local_dir") {
                                 return (
                                   <Tooltip
-                                    key={t.id}
-                                    title={`Real folder exists in ${t.name}. Click to migrate safely.`}
+                                    key={tgt.id}
+                                    title={t("skills.localTooltip", { target: tgt.name })}
                                   >
                                     <Tag
                                       color="warning"
@@ -522,10 +561,10 @@ export default function App() {
                                       style={{ cursor: "pointer", margin: 0 }}
                                       onClick={() => {
                                         setNav("targets");
-                                        handleInspectMigration(t.id);
+                                        handleInspectMigration(tgt.id);
                                       }}
                                     >
-                                      {t.name} (Local)
+                                      {t("skills.localBadge", { target: tgt.name })}
                                     </Tag>
                                   </Tooltip>
                                 );
@@ -533,13 +572,15 @@ export default function App() {
                               const isLinked = st === "linked";
                               return (
                                 <Tag
-                                  key={t.id}
+                                  key={tgt.id}
                                   color={isLinked ? "success" : "default"}
                                   icon={<LinkOutlined />}
                                   style={{ cursor: "pointer", margin: 0 }}
-                                  onClick={() => handleToggleTarget(skill.folder_name, t.id, !isLinked)}
+                                  onClick={() =>
+                                    handleToggleTarget(skill.folder_name, tgt.id, !isLinked)
+                                  }
                                 >
-                                  {t.name}
+                                  {tgt.name}
                                 </Tag>
                               );
                             })}
@@ -555,7 +596,7 @@ export default function App() {
                                 handleAdopt(skill.source_name || "", skill.folder_name, false)
                               }
                             >
-                              Adopt to Library &amp; Symlink
+                              {t("skills.adoptBtn")}
                             </Button>
                           </div>
                         )}
@@ -589,35 +630,35 @@ export default function App() {
 
           {nav === "targets" && (
             <Space direction="vertical" size={18} style={{ width: "100%" }}>
-              <Card title="Central Skill Library (Single Source of Truth)">
+              <Card title={t("targets.libraryCard")}>
                 <Space.Compact style={{ width: "100%", maxWidth: 680 }}>
                   <Input
                     value={libInput}
                     onChange={(e) => setLibInput(e.target.value)}
-                    placeholder="~/path/to/your-skills-repo"
+                    placeholder={t("onboarding.placeholder")}
                     onPressEnter={() => handleSaveLibrary(libInput)}
                   />
                   <Button type="primary" onClick={() => handleSaveLibrary(libInput)}>
-                    Save Path
+                    {t("targets.savePath")}
                   </Button>
                 </Space.Compact>
                 {config?.config_file && (
                   <div style={{ marginTop: 8 }}>
                     <Text type="secondary" style={{ fontSize: 12 }}>
-                      Config file: <code>{config.config_file}</code>
+                      {t("targets.configFile")} <code>{config.config_file}</code>
                     </Text>
                   </div>
                 )}
               </Card>
 
-              <Card title="Configured Agent Targets">
+              <Card title={t("targets.configuredCard")}>
                 <Table
                   rowKey="id"
                   pagination={false}
                   dataSource={config?.targets || []}
                   columns={[
                     {
-                      title: "Target",
+                      title: t("targets.col.target"),
                       dataIndex: "name",
                       render: (name: string, rec) => (
                         <Space>
@@ -627,25 +668,29 @@ export default function App() {
                       ),
                     },
                     {
-                      title: "Path",
+                      title: t("targets.col.path"),
                       dataIndex: "path",
                       render: (p: string) => <code>{p}</code>,
                     },
                     {
-                      title: "Status",
+                      title: t("targets.col.status"),
                       dataIndex: "exists",
                       render: (ok: boolean) =>
-                        ok ? <Tag color="success">Detected</Tag> : <Tag color="warning">Missing</Tag>,
+                        ok ? (
+                          <Tag color="success">{t("targets.status.detected")}</Tag>
+                        ) : (
+                          <Tag color="warning">{t("targets.status.missing")}</Tag>
+                        ),
                     },
                     {
-                      title: "Actions",
+                      title: t("targets.col.actions"),
                       render: (_: unknown, rec) => (
                         <Space>
                           <Button size="small" onClick={() => handleInspectMigration(rec.id)}>
-                            Check Migration
+                            {t("targets.checkMigration")}
                           </Button>
                           <Popconfirm
-                            title={`Remove target "${rec.name}" from config?`}
+                            title={t("targets.removeConfirm", { name: rec.name })}
                             onConfirm={() => handleRemoveTarget(rec.id)}
                           >
                             <Button size="small" danger icon={<DeleteOutlined />} />
@@ -658,18 +703,24 @@ export default function App() {
 
                 <div style={{ marginTop: 20 }}>
                   <Text strong style={{ display: "block", marginBottom: 8 }}>
-                    Add Custom Target
+                    {t("targets.addTitle")}
                   </Text>
                   <Form form={targetForm} layout="inline" onFinish={handleAddTarget}>
-                    <Form.Item name="name" rules={[{ required: true, message: "Name required" }]}>
-                      <Input placeholder="Display name (e.g. Claude Code)" />
+                    <Form.Item
+                      name="name"
+                      rules={[{ required: true, message: t("targets.nameRequired") }]}
+                    >
+                      <Input placeholder={t("targets.addNamePlaceholder")} />
                     </Form.Item>
-                    <Form.Item name="path" rules={[{ required: true, message: "Path required" }]}>
-                      <Input placeholder="Directory path (e.g. ~/.claude/skills)" style={{ width: 280 }} />
+                    <Form.Item
+                      name="path"
+                      rules={[{ required: true, message: t("targets.pathRequired") }]}
+                    >
+                      <Input placeholder={t("targets.addPathPlaceholder")} style={{ width: 280 }} />
                     </Form.Item>
                     <Form.Item>
                       <Button type="primary" htmlType="submit" icon={<PlusOutlined />}>
-                        Add Target
+                        {t("targets.addBtn")}
                       </Button>
                     </Form.Item>
                   </Form>
@@ -678,10 +729,10 @@ export default function App() {
 
               {migrationReport && (
                 <Card
-                  title={`Migration Report — ${migrationReport.target_name}`}
+                  title={t("migration.title", { target: migrationReport.target_name })}
                   extra={
                     <Button size="small" onClick={() => setMigrationReport(null)}>
-                      Close
+                      {t("migration.close")}
                     </Button>
                   }
                 >
@@ -690,15 +741,11 @@ export default function App() {
                       type="warning"
                       showIcon
                       style={{ marginBottom: 12 }}
-                      message="This target directory contains its own .git folder. Converting skills to symlinks will keep your Central Library as the single source of truth."
+                      message={t("migration.hasGitWarn")}
                     />
                   )}
                   {migrationReport.items.length === 0 ? (
-                    <Alert
-                      type="success"
-                      showIcon
-                      message="All skills in this target are already cleanly symlinked!"
-                    />
+                    <Alert type="success" showIcon message={t("migration.allClean")} />
                   ) : (
                     <List
                       dataSource={migrationReport.items}
@@ -709,17 +756,21 @@ export default function App() {
                               key="adopt"
                               size="small"
                               type="primary"
-                              onClick={() => handleAdopt(migrationReport.target, item.folder_name, false)}
+                              onClick={() =>
+                                handleAdopt(migrationReport.target, item.folder_name, false)
+                              }
                             >
-                              Convert to Symlink
+                              {t("migration.convertBtn")}
                             </Button>,
                             item.status === "local_differs" ? (
                               <Button
                                 key="overwrite"
                                 size="small"
-                                onClick={() => handleAdopt(migrationReport.target, item.folder_name, true)}
+                                onClick={() =>
+                                  handleAdopt(migrationReport.target, item.folder_name, true)
+                                }
                               >
-                                Overwrite Library &amp; Link
+                                {t("migration.overwriteBtn")}
                               </Button>
                             ) : null,
                           ].filter(Boolean)}
@@ -749,21 +800,18 @@ export default function App() {
                   type="error"
                   showIcon
                   icon={<ExclamationCircleOutlined />}
-                  message="Secret Hygiene Protection Triggered"
+                  message={t("git.secretTitle")}
                   description={
                     <Space direction="vertical" size={8}>
-                      <div>
-                        Potential secret files detected: <code>{secretWarnings.join(", ")}</code>.
-                        Committing is blocked until ignored.
-                      </div>
+                      <div>{t("git.secretDesc", { files: secretWarnings.join(", ") })}</div>
                       <Button
                         danger
                         size="small"
                         onClick={() =>
-                          handleGitAction(() => api.gitIgnore(secretWarnings), "Added to .gitignore")
+                          handleGitAction(() => api.gitIgnore(secretWarnings), t("msg.ignored"))
                         }
                       >
-                        Add to .gitignore
+                        {t("git.addGitignore")}
                       </Button>
                     </Space>
                   }
@@ -771,22 +819,22 @@ export default function App() {
               )}
 
               <Card
-                title="Central Library Git Repository"
+                title={t("git.cardTitle")}
                 extra={
                   <Space>
                     <Button
                       loading={gitBusy}
                       icon={<SyncOutlined />}
-                      onClick={() => handleGitAction(() => api.gitFetch(), "Fetched origin")}
+                      onClick={() => handleGitAction(() => api.gitFetch(), t("msg.fetched"))}
                     >
-                      Fetch
+                      {t("git.fetch")}
                     </Button>
                     <Button
                       loading={gitBusy}
                       icon={<CloudDownloadOutlined />}
-                      onClick={() => handleGitAction(() => api.gitPull(), "Pulled latest changes")}
+                      onClick={() => handleGitAction(() => api.gitPull(), t("msg.pulled"))}
                     >
-                      Pull (--rebase)
+                      {t("git.pull")}
                     </Button>
                     <Button
                       onClick={async () => {
@@ -798,27 +846,27 @@ export default function App() {
                         }
                       }}
                     >
-                      View Diff
+                      {t("git.viewDiff")}
                     </Button>
                   </Space>
                 }
               >
                 {!gitStatus?.is_repo ? (
-                  <Alert type="warning" showIcon message={gitStatus?.error || "Not a git repository"} />
+                  <Alert type="warning" showIcon message={gitStatus?.error || t("git.notRepo")} />
                 ) : (
                   <Space direction="vertical" size={14} style={{ width: "100%" }}>
                     <Descriptions size="small" bordered column={{ xs: 1, sm: 3 }}>
-                      <Descriptions.Item label="Branch">
+                      <Descriptions.Item label={t("git.branch")}>
                         <Tag color="cyan">{gitStatus.branch}</Tag>
                       </Descriptions.Item>
-                      <Descriptions.Item label="Sync">
+                      <Descriptions.Item label={t("git.sync")}>
                         ↑ {gitStatus.ahead ?? 0} / ↓ {gitStatus.behind ?? 0}
                       </Descriptions.Item>
-                      <Descriptions.Item label="State">
+                      <Descriptions.Item label={t("git.state")}>
                         {gitStatus.clean ? (
-                          <Tag color="success">Clean</Tag>
+                          <Tag color="success">{t("git.clean")}</Tag>
                         ) : (
-                          <Tag color="gold">{changeCount} changes</Tag>
+                          <Tag color="gold">{t("git.changesCount", { count: changeCount })}</Tag>
                         )}
                       </Descriptions.Item>
                     </Descriptions>
@@ -827,7 +875,7 @@ export default function App() {
                       <List
                         size="small"
                         bordered
-                        header={<Text strong>Working Tree Changes</Text>}
+                        header={<Text strong>{t("git.workingTree")}</Text>}
                         dataSource={gitStatus.changes}
                         renderItem={(ch) => (
                           <List.Item
@@ -848,10 +896,16 @@ export default function App() {
 
                     {gitDiff !== null && (
                       <div>
-                        <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 6 }}>
-                          <Text strong>Diff Preview</Text>
+                        <div
+                          style={{
+                            display: "flex",
+                            justifyContent: "space-between",
+                            marginBottom: 6,
+                          }}
+                        >
+                          <Text strong>{t("git.diffPreview")}</Text>
                           <Button size="small" onClick={() => setGitDiff(null)}>
-                            Hide
+                            {t("git.hide")}
                           </Button>
                         </div>
                         <pre className="code-block-raw" style={{ maxHeight: 260 }}>
@@ -864,35 +918,35 @@ export default function App() {
                       <Input
                         value={commitMsg}
                         onChange={(e) => setCommitMsg(e.target.value)}
-                        placeholder="Commit message (e.g. chore(skills): sync skills)"
+                        placeholder={t("git.commitPlaceholder")}
                       />
                       <Button
                         loading={gitBusy}
                         onClick={() => {
                           const msg = commitMsg.trim() || "chore(skills): update skills";
-                          handleGitAction(() => api.gitSync(msg, false), "Committed locally");
+                          handleGitAction(() => api.gitSync(msg, false), t("msg.committed"));
                           setCommitMsg("");
                         }}
                       >
-                        Commit Only
+                        {t("git.commitOnly")}
                       </Button>
                       <Button
                         type="primary"
                         loading={gitBusy}
                         onClick={() => {
                           const msg = commitMsg.trim() || "chore(skills): sync skills";
-                          handleGitAction(() => api.gitSync(msg, true), "Committed & Pushed");
+                          handleGitAction(() => api.gitSync(msg, true), t("msg.pushed"));
                           setCommitMsg("");
                         }}
                       >
-                        Commit &amp; Push
+                        {t("git.commitPush")}
                       </Button>
                     </Space.Compact>
 
                     <List
                       size="small"
                       bordered
-                      header={<Text strong>Recent Commits</Text>}
+                      header={<Text strong>{t("git.recentCommits")}</Text>}
                       dataSource={gitCommits}
                       renderItem={(c) => (
                         <List.Item extra={<Text type="secondary">{c.relative_date}</Text>}>
@@ -916,12 +970,9 @@ export default function App() {
                 description={
                   <Space direction="vertical" size={4}>
                     <Title level={4} style={{ margin: 0 }}>
-                      Discover Hub (Phase 2)
+                      {t("discover.title")}
                     </Title>
-                    <Text type="secondary">
-                      Coming next: browse and selectively install skills from GitHub repositories,
-                      skills.sh, and ClawHub directly into your Central Skill Library.
-                    </Text>
+                    <Text type="secondary">{t("discover.desc")}</Text>
                   </Space>
                 }
               />
@@ -938,10 +989,10 @@ export default function App() {
           selectedSkill ? (
             <Space>
               <span>{selectedSkill.name}</span>
-              {scopeTag(selectedSkill.scope, selectedSkill.source_name)}
+              {renderScopeTag(selectedSkill.scope, selectedSkill.source_name)}
             </Space>
           ) : (
-            "Skill Details"
+            t("drawer.titleFallback")
           )
         }
         extra={
@@ -951,10 +1002,10 @@ export default function App() {
               icon={<CopyOutlined />}
               onClick={async () => {
                 await navigator.clipboard.writeText(selectedSkill.skill_file);
-                message.success("Path copied");
+                message.success(t("drawer.copied"));
               }}
             >
-              Copy Path
+              {t("drawer.copyPath")}
             </Button>
           )
         }
@@ -962,31 +1013,35 @@ export default function App() {
         {selectedSkill && (
           <Space direction="vertical" size={16} style={{ width: "100%" }}>
             {selectedSkill.scope === "library" && targets.length > 0 && (
-              <Card size="small" title="Target Distribution (Symlinks)">
+              <Card size="small" title={t("drawer.targetDist")}>
                 <Space direction="vertical" style={{ width: "100%" }}>
-                  {targets.map((t) => {
-                    const st = selectedSkill.targets?.[t.id]?.state || "unlinked";
+                  {targets.map((tgt) => {
+                    const st = selectedSkill.targets?.[tgt.id]?.state || "unlinked";
                     const isLocal = st === "local_dir";
                     return (
                       <div
-                        key={t.id}
-                        style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}
+                        key={tgt.id}
+                        style={{
+                          display: "flex",
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                        }}
                       >
                         <Space>
-                          <Text strong>{t.name}</Text>
+                          <Text strong>{tgt.name}</Text>
                           <Text type="secondary" code style={{ fontSize: 11 }}>
-                            {t.path}
+                            {tgt.path}
                           </Text>
                         </Space>
                         {isLocal ? (
-                          <Tag color="warning">Local Folder (Migrate first)</Tag>
+                          <Tag color="warning">{t("drawer.localMigrate")}</Tag>
                         ) : (
                           <Switch
                             checked={st === "linked"}
-                            checkedChildren="Linked"
-                            unCheckedChildren="Off"
+                            checkedChildren={t("drawer.linked")}
+                            unCheckedChildren={t("drawer.off")}
                             onChange={(checked) =>
-                              handleToggleTarget(selectedSkill.folder_name, t.id, checked)
+                              handleToggleTarget(selectedSkill.folder_name, tgt.id, checked)
                             }
                           />
                         )}
@@ -998,20 +1053,22 @@ export default function App() {
             )}
 
             <Descriptions size="small" bordered column={1}>
-              <Descriptions.Item label="File">
+              <Descriptions.Item label={t("drawer.file")}>
                 <code>{selectedSkill.skill_file}</code>
               </Descriptions.Item>
-              <Descriptions.Item label="Updated">
+              <Descriptions.Item label={t("drawer.updated")}>
                 {selectedSkill.updated_at} ({(selectedSkill.size_bytes / 1024).toFixed(1)} KB)
               </Descriptions.Item>
-              <Descriptions.Item label="Description">{selectedSkill.description}</Descriptions.Item>
+              <Descriptions.Item label={t("drawer.description")}>
+                {selectedSkill.description}
+              </Descriptions.Item>
             </Descriptions>
 
             <Tabs
               items={[
                 {
                   key: "preview",
-                  label: "Preview SKILL.md",
+                  label: t("drawer.tabPreview"),
                   children: (
                     <div className="markdown-body">
                       <ReactMarkdown>{stripFrontmatter(selectedSkill.content || "")}</ReactMarkdown>
@@ -1020,7 +1077,7 @@ export default function App() {
                 },
                 {
                   key: "raw",
-                  label: "Raw Source",
+                  label: t("drawer.tabRaw"),
                   children: <pre className="code-block-raw">{selectedSkill.content || ""}</pre>,
                 },
               ]}
