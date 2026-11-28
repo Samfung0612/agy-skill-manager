@@ -1,24 +1,40 @@
-"""Git sync utilities for the global Antigravity skills repository (~/.gemini/config/skills)."""
+"""Git sync utilities with secret-hygiene protection for the Central Skill Library."""
 
 from __future__ import annotations
 
+import re
 import subprocess
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from .scanner import get_global_skills_dir
+from .config import AppConfig, load_config
 
 
 class GitError(Exception):
-    """Raised when a git command fails."""
+    """Raised when a git command fails or is blocked by safety checks."""
 
 
-def _run_git(args: List[str], repo_dir: Optional[Path] = None, timeout: int = 30) -> subprocess.CompletedProcess:
-    target = repo_dir or get_global_skills_dir()
+SENSITIVE_NAME_PATTERNS = (
+    re.compile(r"(^|/)\.env(\..+)?$", re.IGNORECASE),
+    re.compile(r"(^|/)\.?secre[ct]{1,2}s?(\..+)?$", re.IGNORECASE),
+    re.compile(r"\.(pem|key|p12|pfx|jks)$", re.IGNORECASE),
+    re.compile(r"(^|/)(id_rsa|id_ed25519|credentials\.json|secrets\.ya?ml)$", re.IGNORECASE),
+    re.compile(r"(^|/).*token.*\.(json|txt|env|ya?ml)$", re.IGNORECASE),
+)
+
+
+def _resolve_repo_dir(repo_dir: Optional[Path] = None, cfg: Optional[AppConfig] = None) -> Optional[Path]:
+    if repo_dir is not None:
+        return repo_dir
+    cfg = cfg or load_config()
+    return cfg.resolved_library_path()
+
+
+def _run_git(args: List[str], repo_dir: Path, timeout: int = 30) -> subprocess.CompletedProcess:
     try:
         return subprocess.run(
             ["git", *args],
-            cwd=str(target),
+            cwd=str(repo_dir),
             capture_output=True,
             text=True,
             timeout=timeout,
@@ -30,24 +46,41 @@ def _run_git(args: List[str], repo_dir: Optional[Path] = None, timeout: int = 30
         raise GitError(f"git {' '.join(args)} timed out after {timeout}s.") from exc
 
 
-def is_git_repo(repo_dir: Optional[Path] = None) -> bool:
-    target = repo_dir or get_global_skills_dir()
-    if not target.is_dir():
+def is_git_repo(repo_dir: Optional[Path] = None, cfg: Optional[AppConfig] = None) -> bool:
+    target = _resolve_repo_dir(repo_dir, cfg)
+    if target is None or not target.is_dir():
         return False
     res = _run_git(["rev-parse", "--is-inside-work-tree"], repo_dir=target)
     return res.returncode == 0 and res.stdout.strip() == "true"
 
 
-def get_git_status(repo_dir: Optional[Path] = None) -> Dict[str, Any]:
-    target = repo_dir or get_global_skills_dir()
+def detect_sensitive_files(changes: List[Dict[str, str]]) -> List[str]:
+    """Return file paths from git status changes that match sensitive secret patterns."""
+    flagged: List[str] = []
+    for ch in changes:
+        path = ch.get("path", "")
+        if any(pat.search(path) for pat in SENSITIVE_NAME_PATTERNS):
+            flagged.append(path)
+    return flagged
+
+
+def get_git_status(repo_dir: Optional[Path] = None, cfg: Optional[AppConfig] = None) -> Dict[str, Any]:
+    target = _resolve_repo_dir(repo_dir, cfg)
+    if target is None:
+        return {
+            "is_repo": False,
+            "path": "",
+            "error": "Central Skill Library path is not configured yet.",
+            "sensitive_warnings": [],
+        }
     if not is_git_repo(target):
         return {
             "is_repo": False,
             "path": str(target),
-            "error": "Directory is not a git repository.",
+            "error": "Library directory is not a git repository.",
+            "sensitive_warnings": [],
         }
 
-    # Branch & upstream ahead/behind via porcelain v2
     status_res = _run_git(["status", "--porcelain=v2", "--branch"], repo_dir=target)
     branch = "detached"
     upstream = ""
@@ -67,7 +100,6 @@ def get_git_status(repo_dir: Optional[Path] = None) -> Dict[str, Any]:
                 elif part.startswith("-"):
                     behind = int(part[1:])
 
-    # Human-friendly porcelain v1 for file list
     short_res = _run_git(["status", "--porcelain=v1"], repo_dir=target)
     changes: List[Dict[str, str]] = []
     for line in short_res.stdout.splitlines():
@@ -77,9 +109,10 @@ def get_git_status(repo_dir: Optional[Path] = None) -> Dict[str, Any]:
         filepath = line[3:].strip()
         changes.append({"code": code.strip() or "M", "raw_code": code, "path": filepath})
 
-    # Remote URL
     remote_res = _run_git(["remote", "get-url", "origin"], repo_dir=target)
     remote_url = remote_res.stdout.strip() if remote_res.returncode == 0 else ""
+
+    sensitive = detect_sensitive_files(changes)
 
     return {
         "is_repo": True,
@@ -91,12 +124,40 @@ def get_git_status(repo_dir: Optional[Path] = None) -> Dict[str, Any]:
         "behind": behind,
         "clean": len(changes) == 0,
         "changes": changes,
+        "sensitive_warnings": sensitive,
     }
 
 
-def get_git_log(limit: int = 12, repo_dir: Optional[Path] = None) -> List[Dict[str, str]]:
-    target = repo_dir or get_global_skills_dir()
-    if not is_git_repo(target):
+def add_to_gitignore(paths: List[str], repo_dir: Optional[Path] = None, cfg: Optional[AppConfig] = None) -> Dict[str, Any]:
+    """Append paths to .gitignore in the Central Skill Library (deduplicated)."""
+    target = _resolve_repo_dir(repo_dir, cfg)
+    if target is None or not target.is_dir():
+        raise GitError("Library directory is not configured.")
+
+    gitignore = target / ".gitignore"
+    existing_lines = (
+        gitignore.read_text(encoding="utf-8").splitlines()
+        if gitignore.is_file()
+        else []
+    )
+    existing_set = {ln.strip() for ln in existing_lines}
+    added: List[str] = []
+    for p in paths:
+        clean = p.strip()
+        if clean and clean not in existing_set:
+            existing_lines.append(clean)
+            existing_set.add(clean)
+            added.append(clean)
+
+    if added:
+        gitignore.write_text("\n".join(existing_lines).rstrip("\n") + "\n", encoding="utf-8")
+
+    return {"ok": True, "added": added, "gitignore": str(gitignore)}
+
+
+def get_git_log(limit: int = 12, repo_dir: Optional[Path] = None, cfg: Optional[AppConfig] = None) -> List[Dict[str, str]]:
+    target = _resolve_repo_dir(repo_dir, cfg)
+    if target is None or not is_git_repo(target):
         return []
 
     fmt = "%h%x1f%ar%x1f%an%x1f%s"
@@ -119,10 +180,10 @@ def get_git_log(limit: int = 12, repo_dir: Optional[Path] = None) -> List[Dict[s
     return commits
 
 
-def get_git_diff(filepath: Optional[str] = None, repo_dir: Optional[Path] = None) -> str:
-    target = repo_dir or get_global_skills_dir()
-    if not is_git_repo(target):
-        raise GitError("Not a git repository.")
+def get_git_diff(filepath: Optional[str] = None, repo_dir: Optional[Path] = None, cfg: Optional[AppConfig] = None) -> str:
+    target = _resolve_repo_dir(repo_dir, cfg)
+    if target is None or not is_git_repo(target):
+        raise GitError("Library directory is not a git repository.")
 
     args = ["diff", "HEAD"]
     if filepath:
@@ -130,7 +191,6 @@ def get_git_diff(filepath: Optional[str] = None, repo_dir: Optional[Path] = None
     res = _run_git(args, repo_dir=target)
     output = res.stdout.strip()
     if not output:
-        # Check untracked files
         status = get_git_status(target)
         untracked = [c["path"] for c in status.get("changes", []) if c["raw_code"] == "??"]
         if untracked:
@@ -139,16 +199,20 @@ def get_git_diff(filepath: Optional[str] = None, repo_dir: Optional[Path] = None
     return output
 
 
-def git_fetch(repo_dir: Optional[Path] = None) -> Dict[str, Any]:
-    target = repo_dir or get_global_skills_dir()
+def git_fetch(repo_dir: Optional[Path] = None, cfg: Optional[AppConfig] = None) -> Dict[str, Any]:
+    target = _resolve_repo_dir(repo_dir, cfg)
+    if target is None or not is_git_repo(target):
+        raise GitError("Library directory is not a git repository.")
     res = _run_git(["fetch", "--prune"], repo_dir=target, timeout=45)
     if res.returncode != 0:
         raise GitError(res.stderr.strip() or res.stdout.strip() or "git fetch failed")
     return {"ok": True, "output": (res.stdout + res.stderr).strip() or "Fetched origin."}
 
 
-def git_pull(repo_dir: Optional[Path] = None) -> Dict[str, Any]:
-    target = repo_dir or get_global_skills_dir()
+def git_pull(repo_dir: Optional[Path] = None, cfg: Optional[AppConfig] = None) -> Dict[str, Any]:
+    target = _resolve_repo_dir(repo_dir, cfg)
+    if target is None or not is_git_repo(target):
+        raise GitError("Library directory is not a git repository.")
     res = _run_git(["pull", "--rebase"], repo_dir=target, timeout=60)
     if res.returncode != 0:
         raise GitError(res.stderr.strip() or res.stdout.strip() or "git pull failed")
@@ -158,16 +222,26 @@ def git_pull(repo_dir: Optional[Path] = None) -> Dict[str, Any]:
 def git_commit_and_push(
     message: str,
     push: bool = True,
+    allow_sensitive: bool = False,
     repo_dir: Optional[Path] = None,
+    cfg: Optional[AppConfig] = None,
 ) -> Dict[str, Any]:
-    target = repo_dir or get_global_skills_dir()
-    if not is_git_repo(target):
-        raise GitError("Not a git repository.")
-
-    clean_msg = message.strip() or "chore(skills): sync antigravity skills"
-    outputs: List[str] = []
+    target = _resolve_repo_dir(repo_dir, cfg)
+    if target is None or not is_git_repo(target):
+        raise GitError("Library directory is not a git repository.")
 
     status = get_git_status(target)
+    sensitive = status.get("sensitive_warnings", [])
+    if sensitive and not allow_sensitive:
+        raise GitError(
+            "Blocked commit due to potential secret files: "
+            + ", ".join(sensitive)
+            + ". Add them to .gitignore first."
+        )
+
+    clean_msg = message.strip() or "chore(skills): sync skills"
+    outputs: List[str] = []
+
     if not status["clean"]:
         add_res = _run_git(["add", "-A"], repo_dir=target)
         if add_res.returncode != 0:
