@@ -1,0 +1,11 @@
+__pycache__/
+*.py[cod]
+*$py.class
+.DS_Store
+.venv/
+venv/
+*.egg-info/
+frontend/node_modules/
+frontend/*.tsbuildinfo
+web/dist/
+docs/

@@ -1,0 +1,1329 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Antigravity Skill Manager</title>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --bg-elevated: #111827;
+      --bg-card: #162033;
+      --bg-card-hover: #1c2940;
+      --border: #26344b;
+      --border-strong: #384c6b;
+      --text: #e2e8f0;
+      --text-muted: #94a3b8;
+      --text-dim: #64748b;
+      --accent: #38bdf8;
+      --accent-soft: rgba(56, 189, 248, 0.14);
+      --indigo: #818cf8;
+      --indigo-soft: rgba(129, 140, 248, 0.14);
+      --green: #34d399;
+      --green-soft: rgba(52, 211, 153, 0.14);
+      --amber: #fbbf24;
+      --amber-soft: rgba(251, 191, 36, 0.14);
+      --rose: #fb7185;
+      --rose-soft: rgba(251, 113, 133, 0.14);
+      --purple: #c084fc;
+      --purple-soft: rgba(192, 132, 252, 0.14);
+      --radius: 12px;
+      --radius-sm: 8px;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang HK", "Noto Sans TC", sans-serif;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: var(--sans);
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Header */
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 30;
+      background: rgba(11, 17, 32, 0.88);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+      padding: 14px 24px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .brand-icon {
+      width: 36px;
+      height: 36px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, #38bdf8, #818cf8);
+      display: grid;
+      place-items: center;
+      font-weight: 800;
+      font-size: 16px;
+      color: #0b1120;
+      flex-shrink: 0;
+    }
+
+    .brand h1 {
+      font-size: 17px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+
+    .brand .subtitle {
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .workspace-box {
+      display: flex;
+      align-items: center;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 4px 6px 4px 10px;
+      gap: 6px;
+    }
+
+    .workspace-box input {
+      background: transparent;
+      border: none;
+      color: var(--text);
+      font-size: 12.5px;
+      font-family: var(--mono);
+      width: 210px;
+      outline: none;
+    }
+
+    .workspace-box input::placeholder { color: var(--text-dim); }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 13px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--bg-card);
+      color: var(--text);
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s, transform 0.1s;
+    }
+
+    .btn:hover { background: var(--bg-card-hover); border-color: var(--border-strong); }
+    .btn:active { transform: translateY(1px); }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    .btn-sm { padding: 4px 9px; font-size: 12px; }
+
+    .btn-primary {
+      background: var(--accent);
+      color: #0b1120;
+      border-color: var(--accent);
+      font-weight: 600;
+    }
+    .btn-primary:hover { background: #7dd3fc; border-color: #7dd3fc; }
+
+    .btn-git {
+      border-color: rgba(129, 140, 248, 0.4);
+      background: var(--indigo-soft);
+      color: #c7d2fe;
+    }
+    .btn-git:hover { background: rgba(129, 140, 248, 0.24); }
+
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      display: inline-block;
+    }
+    .dot-green { background: var(--green); }
+    .dot-amber { background: var(--amber); }
+    .dot-rose { background: var(--rose); }
+
+    /* Main container */
+    .layout {
+      display: grid;
+      grid-template-columns: 1fr;
+      max-width: 1480px;
+      margin: 0 auto;
+      padding: 20px 24px 48px;
+      gap: 20px;
+    }
+
+    .layout.with-detail {
+      grid-template-columns: minmax(0, 1.35fr) minmax(360px, 0.95fr);
+    }
+
+    @media (max-width: 1024px) {
+      .layout.with-detail { grid-template-columns: 1fr; }
+    }
+
+    /* Stats bar */
+    .stats-row {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+
+    .stat-card {
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 12px 14px;
+    }
+
+    .stat-label {
+      font-size: 11.5px;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    .stat-value {
+      font-size: 22px;
+      font-weight: 700;
+      margin-top: 2px;
+    }
+
+    /* Controls */
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+
+    .search-wrap {
+      flex: 1;
+      min-width: 240px;
+      position: relative;
+    }
+
+    .search-wrap input {
+      width: 100%;
+      padding: 10px 36px 10px 14px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--bg-elevated);
+      color: var(--text);
+      font-size: 14px;
+      outline: none;
+      transition: border-color 0.15s;
+    }
+
+    .search-wrap input:focus { border-color: var(--accent); }
+
+    .search-kbd {
+      position: absolute;
+      right: 10px;
+      top: 50%;
+      transform: translateY(-50%);
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--text-dim);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 1px 5px;
+    }
+
+    .filter-group {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .pill {
+      padding: 6px 12px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--bg-elevated);
+      color: var(--text-muted);
+      font-size: 12.5px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+
+    .pill:hover { border-color: var(--border-strong); color: var(--text); }
+    .pill.active {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+
+    /* Skill grid */
+    .skills-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+      gap: 14px;
+    }
+
+    .skill-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      transition: border-color 0.15s, background 0.15s, transform 0.12s;
+    }
+
+    .skill-card:hover {
+      background: var(--bg-card-hover);
+      border-color: var(--border-strong);
+      transform: translateY(-1px);
+    }
+
+    .skill-card.selected {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 1px var(--accent);
+    }
+
+    .skill-card.disabled {
+      opacity: 0.65;
+      border-style: dashed;
+    }
+
+    .card-top {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .skill-title {
+      font-size: 15px;
+      font-weight: 650;
+      color: var(--text);
+      word-break: break-word;
+    }
+
+    .skill-folder {
+      font-family: var(--mono);
+      font-size: 11.5px;
+      color: var(--text-dim);
+      margin-top: 2px;
+    }
+
+    .skill-desc {
+      font-size: 13px;
+      color: var(--text-muted);
+      display: -webkit-box;
+      -webkit-line-clamp: 3;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+      flex: 1;
+    }
+
+    .card-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      padding-top: 8px;
+      border-top: 1px solid rgba(38, 52, 75, 0.7);
+      font-size: 11.5px;
+      color: var(--text-dim);
+    }
+
+    .badges {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .badge {
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.01em;
+    }
+
+    .badge-global { background: var(--accent-soft); color: var(--accent); }
+    .badge-builtin { background: var(--indigo-soft); color: var(--indigo); }
+    .badge-plugin { background: var(--purple-soft); color: var(--purple); }
+    .badge-workspace { background: var(--green-soft); color: var(--green); }
+    .badge-disabled { background: var(--amber-soft); color: var(--amber); }
+    .badge-warn { background: var(--rose-soft); color: var(--rose); }
+    .badge-asset { background: rgba(148, 163, 184, 0.14); color: var(--text-muted); font-family: var(--mono); font-weight: 500; }
+
+    /* Toggle Switch */
+    .switch {
+      position: relative;
+      display: inline-block;
+      width: 40px;
+      height: 22px;
+      flex-shrink: 0;
+    }
+
+    .switch input { opacity: 0; width: 0; height: 0; }
+
+    .slider {
+      position: absolute;
+      inset: 0;
+      background: #334155;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+
+    .slider:before {
+      content: "";
+      position: absolute;
+      width: 16px;
+      height: 16px;
+      left: 3px;
+      bottom: 3px;
+      background: #f8fafc;
+      border-radius: 50%;
+      transition: transform 0.2s;
+    }
+
+    .switch input:checked + .slider { background: var(--green); }
+    .switch input:checked + .slider:before { transform: translateX(18px); }
+    .switch.readonly .slider { cursor: not-allowed; opacity: 0.45; }
+
+    /* Detail Panel */
+    .detail-panel {
+      position: sticky;
+      top: 78px;
+      max-height: calc(100vh - 100px);
+      overflow-y: auto;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px;
+      display: none;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .detail-panel.open { display: flex; }
+
+    .detail-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 12px;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 14px;
+    }
+
+    .detail-meta {
+      display: grid;
+      grid-template-columns: auto 1fr;
+      gap: 6px 12px;
+      font-size: 12.5px;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 12px;
+    }
+
+    .detail-meta dt { color: var(--text-dim); }
+    .detail-meta dd { font-family: var(--mono); color: var(--text); word-break: break-all; }
+
+    .detail-tabs {
+      display: flex;
+      gap: 8px;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 8px;
+    }
+
+    .md-content {
+      font-size: 13.5px;
+      line-height: 1.65;
+      color: var(--text);
+      overflow-wrap: anywhere;
+    }
+
+    .md-content h1, .md-content h2, .md-content h3 {
+      margin: 14px 0 6px;
+      color: #f8fafc;
+    }
+    .md-content h1 { font-size: 18px; }
+    .md-content h2 { font-size: 15.5px; border-bottom: 1px solid var(--border); padding-bottom: 4px; }
+    .md-content h3 { font-size: 14px; }
+    .md-content p { margin: 8px 0; color: var(--text-muted); }
+    .md-content ul, .md-content ol { margin: 6px 0 6px 20px; color: var(--text-muted); }
+    .md-content li { margin: 3px 0; }
+    .md-content code {
+      font-family: var(--mono);
+      font-size: 12px;
+      background: rgba(56, 189, 248, 0.1);
+      color: #7dd3fc;
+      padding: 1px 5px;
+      border-radius: 4px;
+    }
+    .md-content pre {
+      background: #090e1a;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 12px;
+      overflow-x: auto;
+      margin: 10px 0;
+    }
+    .md-content pre code {
+      background: transparent;
+      padding: 0;
+      color: #e2e8f0;
+    }
+
+    .raw-pre {
+      background: #090e1a;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 14px;
+      font-family: var(--mono);
+      font-size: 12px;
+      white-space: pre-wrap;
+      word-break: break-word;
+      color: #cbd5e1;
+      max-height: 520px;
+      overflow-y: auto;
+    }
+
+    /* Modal (Git Sync) */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(2, 6, 23, 0.72);
+      backdrop-filter: blur(4px);
+      z-index: 50;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+
+    .modal-backdrop.open { display: flex; }
+
+    .modal {
+      width: 100%;
+      max-width: 760px;
+      max-height: 88vh;
+      overflow-y: auto;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-strong);
+      border-radius: 14px;
+      padding: 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+    }
+
+    .modal-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 12px;
+    }
+
+    .git-info-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      justify-content: space-between;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 12px 14px;
+      font-size: 13px;
+    }
+
+    .change-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      max-height: 190px;
+      overflow-y: auto;
+    }
+
+    .change-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 6px 10px;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      font-family: var(--mono);
+      font-size: 12px;
+      cursor: pointer;
+    }
+
+    .change-item:hover { border-color: var(--accent); }
+
+    .git-form {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .git-form input {
+      flex: 1;
+      min-width: 240px;
+      padding: 9px 12px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      font-size: 13px;
+      outline: none;
+    }
+
+    .git-form input:focus { border-color: var(--accent); }
+
+    .commit-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .commit-row {
+      display: flex;
+      align-items: baseline;
+      gap: 10px;
+      font-size: 12.5px;
+      padding: 6px 8px;
+      border-radius: 6px;
+      background: rgba(22, 32, 51, 0.6);
+    }
+
+    .commit-hash {
+      font-family: var(--mono);
+      color: var(--accent);
+      flex-shrink: 0;
+    }
+
+    .commit-date {
+      color: var(--text-dim);
+      font-size: 11.5px;
+      margin-left: auto;
+      flex-shrink: 0;
+    }
+
+    .empty-state {
+      text-align: center;
+      padding: 56px 20px;
+      color: var(--text-muted);
+      border: 1px dashed var(--border);
+      border-radius: var(--radius);
+    }
+
+    /* Toast */
+    .toast-container {
+      position: fixed;
+      right: 20px;
+      bottom: 20px;
+      z-index: 80;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .toast {
+      background: #1e293b;
+      border: 1px solid var(--border-strong);
+      color: var(--text);
+      padding: 10px 16px;
+      border-radius: var(--radius-sm);
+      font-size: 13px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+      max-width: 380px;
+    }
+
+    .toast.success { border-left: 4px solid var(--green); }
+    .toast.error { border-left: 4px solid var(--rose); }
+    .toast.info { border-left: 4px solid var(--accent); }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <div class="brand-icon">AG</div>
+      <div>
+        <h1>Antigravity Skill Manager</h1>
+        <div class="subtitle">管理 Global / Built-in / Plugin / Workspace Skills</div>
+      </div>
+    </div>
+
+    <div class="header-actions">
+      <div class="workspace-box" title="輸入專案路徑以掃描該 Workspace 嘅 .agents/skills">
+        <span style="font-size:12px;color:var(--text-dim)">WS</span>
+        <input id="workspaceInput" type="text" placeholder="/path/to/workspace (optional)" />
+        <button class="btn btn-sm" id="loadWorkspaceBtn">載入</button>
+      </div>
+
+      <button class="btn btn-git" id="openGitBtn">
+        <span class="dot dot-green" id="gitDot"></span>
+        <span id="gitBtnLabel">Git Sync</span>
+      </button>
+
+      <button class="btn" id="refreshBtn">重新整理</button>
+    </div>
+  </header>
+
+  <main class="layout" id="mainLayout">
+    <section>
+      <div class="stats-row" id="statsRow"></div>
+
+      <div class="controls">
+        <div class="search-wrap">
+          <input id="searchInput" type="text" placeholder="搜尋 skill 名稱、描述、plugin 或關鍵字..." />
+          <span class="search-kbd">/</span>
+        </div>
+
+        <div class="filter-group" id="scopeFilters">
+          <button class="pill active" data-scope="all">全部</button>
+          <button class="pill" data-scope="global">Global</button>
+          <button class="pill" data-scope="builtin">Built-in</button>
+          <button class="pill" data-scope="plugin">Plugin</button>
+          <button class="pill" data-scope="workspace">Workspace</button>
+        </div>
+
+        <div class="filter-group" id="statusFilters">
+          <button class="pill active" data-status="all">所有狀態</button>
+          <button class="pill" data-status="enabled">已啟用</button>
+          <button class="pill" data-status="disabled">已停用</button>
+        </div>
+      </div>
+
+      <div class="skills-grid" id="skillsGrid"></div>
+    </section>
+
+    <aside class="detail-panel" id="detailPanel">
+      <div class="detail-header">
+        <div>
+          <h2 id="detailName" style="font-size:18px;font-weight:700"></h2>
+          <div id="detailBadges" class="badges" style="margin-top:6px"></div>
+        </div>
+        <button class="btn btn-sm" id="closeDetailBtn">關閉</button>
+      </div>
+
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center" id="detailActions"></div>
+
+      <dl class="detail-meta" id="detailMeta"></dl>
+
+      <div id="detailWarnings" style="display:none"></div>
+      <div id="detailAssets" style="display:none"></div>
+
+      <div class="detail-tabs">
+        <button class="pill active" id="tabPreview">預覽 SKILL.md</button>
+        <button class="pill" id="tabRaw">原始碼 (Raw)</button>
+      </div>
+
+      <div id="detailContentPreview" class="md-content"></div>
+      <pre id="detailContentRaw" class="raw-pre" style="display:none"></pre>
+    </aside>
+  </main>
+
+  <!-- Git Sync Modal -->
+  <div class="modal-backdrop" id="gitModalBackdrop">
+    <div class="modal">
+      <div class="modal-header">
+        <div>
+          <h2 style="font-size:17px">Git 同步管理</h2>
+          <div style="font-size:12px;color:var(--text-muted);font-family:var(--mono)" id="gitRepoPath">~/.gemini/config/skills</div>
+        </div>
+        <button class="btn btn-sm" id="closeGitBtn">關閉</button>
+      </div>
+
+      <div class="git-info-bar" id="gitInfoBar">載入中...</div>
+
+      <div>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+          <strong style="font-size:13px">工作區變更 (Working Tree)</strong>
+          <div style="display:flex;gap:6px">
+            <button class="btn btn-sm" id="gitFetchBtn">Fetch</button>
+            <button class="btn btn-sm" id="gitPullBtn">Pull (--rebase)</button>
+            <button class="btn btn-sm" id="gitDiffAllBtn">睇全部 Diff</button>
+          </div>
+        </div>
+        <div class="change-list" id="gitChangeList"></div>
+      </div>
+
+      <div id="gitDiffSection" style="display:none">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+          <strong style="font-size:13px">Diff 預覽</strong>
+          <button class="btn btn-sm" id="hideDiffBtn">收起</button>
+        </div>
+        <pre class="raw-pre" id="gitDiffPre" style="max-height:240px"></pre>
+      </div>
+
+      <div>
+        <strong style="font-size:13px;display:block;margin-bottom:8px">提交並推送 (Commit & Push)</strong>
+        <div class="git-form">
+          <input id="gitCommitMsg" type="text" placeholder="例如：chore(skills): update skills config" />
+          <button class="btn" id="gitCommitOnlyBtn">只 Commit</button>
+          <button class="btn btn-primary" id="gitSyncBtn">Commit & Push</button>
+        </div>
+      </div>
+
+      <div>
+        <strong style="font-size:13px;display:block;margin-bottom:8px">最近 Commit 紀錄</strong>
+        <div class="commit-list" id="gitCommitList"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast-container" id="toastContainer"></div>
+
+  <script>
+    const state = {
+      skills: [],
+      counts: {},
+      workspace: "",
+      scopeFilter: "all",
+      statusFilter: "all",
+      search: "",
+      selectedSkillId: null,
+      selectedSkillData: null,
+      detailTab: "preview",
+      git: null,
+      commits: [],
+    };
+
+    const $ = (id) => document.getElementById(id);
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function showToast(msg, type = "info") {
+      const el = document.createElement("div");
+      el.className = `toast ${type}`;
+      el.textContent = msg;
+      $("toastContainer").appendChild(el);
+      setTimeout(() => el.remove(), 3600);
+    }
+
+    async function api(path, options = {}) {
+      const res = await fetch(path, {
+        headers: { "Content-Type": "application/json" },
+        ...options,
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      return data;
+    }
+
+    // Minimal safe markdown renderer for SKILL.md preview
+    function renderMarkdown(md) {
+      // Strip YAML frontmatter for cleaner preview
+      let text = md.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, "");
+      const codeBlocks = [];
+      text = text.replace(/```(\w*)\r?\n([\s\S]*?)```/g, (_, lang, code) => {
+        const idx = codeBlocks.length;
+        codeBlocks.push(`<pre><code>${escapeHtml(code.trimEnd())}</code></pre>`);
+        return `@@CODEBLOCK_${idx}@@`;
+      });
+
+      const lines = text.split(/\r?\n/);
+      let html = "";
+      let inList = false;
+
+      for (const rawLine of lines) {
+        const line = rawLine.trim();
+        if (!line) {
+          if (inList) { html += "</ul>"; inList = false; }
+          continue;
+        }
+        if (line.startsWith("@@CODEBLOCK_")) {
+          if (inList) { html += "</ul>"; inList = false; }
+          html += line;
+          continue;
+        }
+        if (line.startsWith("### ")) {
+          if (inList) { html += "</ul>"; inList = false; }
+          html += `<h3>${formatInline(line.slice(4))}</h3>`;
+        } else if (line.startsWith("## ")) {
+          if (inList) { html += "</ul>"; inList = false; }
+          html += `<h2>${formatInline(line.slice(3))}</h2>`;
+        } else if (line.startsWith("# ")) {
+          if (inList) { html += "</ul>"; inList = false; }
+          html += `<h1>${formatInline(line.slice(2))}</h1>`;
+        } else if (/^[-*+]\s+/.test(line) || /^\d+\.\s+/.test(line)) {
+          if (!inList) { html += "<ul>"; inList = true; }
+          const item = line.replace(/^([-*+]|\d+\.)\s+/, "");
+          html += `<li>${formatInline(item)}</li>`;
+        } else {
+          if (inList) { html += "</ul>"; inList = false; }
+          html += `<p>${formatInline(line)}</p>`;
+        }
+      }
+      if (inList) html += "</ul>";
+
+      codeBlocks.forEach((block, i) => {
+        html = html.replace(`@@CODEBLOCK_${i}@@`, block);
+      });
+      return html;
+    }
+
+    function formatInline(str) {
+      let s = escapeHtml(str);
+      s = s.replace(/`([^`]+)`/g, "<code>$1</code>");
+      s = s.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+      s = s.replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<span style="color:var(--accent)">$1</span>');
+      return s;
+    }
+
+    async function loadSkills() {
+      const qs = state.workspace ? `?workspace=${encodeURIComponent(state.workspace)}` : "";
+      const data = await api(`/api/skills${qs}`);
+      state.skills = data.skills;
+      state.counts = data.counts;
+      if (data.workspace && !$("workspaceInput").value) {
+        $("workspaceInput").value = data.workspace;
+      }
+      renderStats();
+      renderSkills();
+    }
+
+    async function loadGitStatus() {
+      const data = await api("/api/git/status");
+      state.git = data.status;
+      state.commits = data.commits || [];
+      updateGitBadge();
+      if ($("gitModalBackdrop").classList.contains("open")) {
+        renderGitModal();
+      }
+    }
+
+    function updateGitBadge() {
+      const g = state.git;
+      const dot = $("gitDot");
+      const label = $("gitBtnLabel");
+      if (!g || !g.is_repo) {
+        dot.className = "dot dot-rose";
+        label.textContent = "Git (未設定)";
+        return;
+      }
+      const changeCount = (g.changes || []).length;
+      if (changeCount > 0) {
+        dot.className = "dot dot-amber";
+        label.textContent = `${g.branch} · ${changeCount} 變更`;
+      } else if (g.ahead > 0 || g.behind > 0) {
+        dot.className = "dot dot-amber";
+        label.textContent = `${g.branch} ↑${g.ahead} ↓${g.behind}`;
+      } else {
+        dot.className = "dot dot-green";
+        label.textContent = `${g.branch} ✓`;
+      }
+    }
+
+    function renderStats() {
+      const c = state.counts;
+      $("statsRow").innerHTML = `
+        <div class="stat-card"><div class="stat-label">總計 Skills</div><div class="stat-value">${c.total || 0}</div></div>
+        <div class="stat-card"><div class="stat-label">Global</div><div class="stat-value" style="color:var(--accent)">${c.global || 0}</div></div>
+        <div class="stat-card"><div class="stat-label">Built-in</div><div class="stat-value" style="color:var(--indigo)">${c.builtin || 0}</div></div>
+        <div class="stat-card"><div class="stat-label">Plugin</div><div class="stat-value" style="color:var(--purple)">${c.plugin || 0}</div></div>
+        <div class="stat-card"><div class="stat-label">已停用</div><div class="stat-value" style="color:var(--amber)">${c.disabled || 0}</div></div>
+      `;
+    }
+
+    function scopeBadgeHtml(skill) {
+      if (skill.scope === "plugin") {
+        return `<span class="badge badge-plugin">Plugin · ${escapeHtml(skill.plugin_name || "")}</span>`;
+      }
+      const map = {
+        global: ["badge-global", "Global"],
+        builtin: ["badge-builtin", "Built-in"],
+        workspace: ["badge-workspace", "Workspace"],
+      };
+      const [cls, text] = map[skill.scope] || ["badge-global", skill.scope];
+      return `<span class="badge ${cls}">${text}</span>`;
+    }
+
+    function getFilteredSkills() {
+      const q = state.search.trim().toLowerCase();
+      return state.skills.filter((s) => {
+        if (state.scopeFilter !== "all" && s.scope !== state.scopeFilter) return false;
+        if (state.statusFilter === "enabled" && !s.enabled) return false;
+        if (state.statusFilter === "disabled" && s.enabled) return false;
+        if (q) {
+          const hay = `${s.name} ${s.folder_name} ${s.description} ${s.scope} ${s.plugin_name || ""} ${s.body_preview}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+    }
+
+    function renderSkills() {
+      const list = getFilteredSkills();
+      const grid = $("skillsGrid");
+
+      if (list.length === 0) {
+        grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1">搵唔到符合條件嘅 Skill。</div>`;
+        return;
+      }
+
+      grid.innerHTML = list
+        .map((s) => {
+          const selectedCls = s.id === state.selectedSkillId ? "selected" : "";
+          const disabledCls = s.enabled ? "" : "disabled";
+          const assetTags = Object.entries(s.assets || {})
+            .map(([k, files]) => `<span class="badge badge-asset">${escapeHtml(k)} (${files.length})</span>`)
+            .join("");
+          const warnTag = (s.warnings || []).length
+            ? `<span class="badge badge-warn">⚠ ${s.warnings.length}</span>`
+            : "";
+          const statusTag = s.enabled ? "" : `<span class="badge badge-disabled">已停用</span>`;
+
+          const toggleHtml = s.toggleable
+            ? `<label class="switch" title="${s.enabled ? "點擊停用" : "點擊啟用"}" onclick="event.stopPropagation()">
+                 <input type="checkbox" ${s.enabled ? "checked" : ""} onchange="handleToggle('${encodeURIComponent(s.id)}', this.checked)" />
+                 <span class="slider"></span>
+               </label>`
+            : `<span class="badge badge-asset" title="Built-in / Plugin skill 不可直接停用">唯讀</span>`;
+
+          return `
+            <article class="skill-card ${selectedCls} ${disabledCls}" onclick="openDetail('${encodeURIComponent(s.id)}')">
+              <div class="card-top">
+                <div>
+                  <div class="skill-title">${escapeHtml(s.name)}</div>
+                  <div class="skill-folder">${escapeHtml(s.folder_name)}</div>
+                </div>
+                ${toggleHtml}
+              </div>
+              <div class="badges">
+                ${scopeBadgeHtml(s)}
+                ${statusTag}
+                ${warnTag}
+              </div>
+              <div class="skill-desc">${escapeHtml(s.description)}</div>
+              <div class="card-footer">
+                <div class="badges">${assetTags || "<span>SKILL.md</span>"}</div>
+                <span>${escapeHtml(s.updated_at)}</span>
+              </div>
+            </article>
+          `;
+        })
+        .join("");
+    }
+
+    async function handleToggle(encodedId, enabled) {
+      const id = decodeURIComponent(encodedId);
+      try {
+        const res = await api(`/api/skills/${encodeURIComponent(id)}/toggle`, {
+          method: "POST",
+          body: JSON.stringify({ enabled, workspace: state.workspace }),
+        });
+        showToast(
+          `${res.skill.name} 已${enabled ? "啟用" : "停用"}`,
+          enabled ? "success" : "info"
+        );
+        await loadSkills();
+        if (res.git) {
+          state.git = res.git;
+          updateGitBadge();
+        }
+        if (state.selectedSkillId === id) {
+          state.selectedSkillData = res.skill;
+          renderDetail();
+        }
+      } catch (err) {
+        showToast(err.message, "error");
+        await loadSkills();
+      }
+    }
+
+    async function openDetail(encodedId) {
+      const id = decodeURIComponent(encodedId);
+      state.selectedSkillId = id;
+      renderSkills();
+      try {
+        const qs = state.workspace ? `?workspace=${encodeURIComponent(state.workspace)}` : "";
+        const data = await api(`/api/skills/${encodeURIComponent(id)}${qs}`);
+        state.selectedSkillData = data;
+        $("mainLayout").classList.add("with-detail");
+        $("detailPanel").classList.add("open");
+        renderDetail();
+      } catch (err) {
+        showToast(err.message, "error");
+      }
+    }
+
+    function closeDetail() {
+      state.selectedSkillId = null;
+      state.selectedSkillData = null;
+      $("mainLayout").classList.remove("with-detail");
+      $("detailPanel").classList.remove("open");
+      renderSkills();
+    }
+
+    function renderDetail() {
+      const s = state.selectedSkillData;
+      if (!s) return;
+
+      $("detailName").textContent = s.name;
+      $("detailBadges").innerHTML = `
+        ${scopeBadgeHtml(s)}
+        <span class="badge ${s.enabled ? "badge-workspace" : "badge-disabled"}">${s.enabled ? "已啟用" : "已停用"}</span>
+      `;
+
+      const toggleBtn = s.toggleable
+        ? `<button class="btn ${s.enabled ? "" : "btn-primary"}" onclick="handleToggle('${encodeURIComponent(s.id)}', ${!s.enabled})">
+             ${s.enabled ? "停用呢個 Skill" : "重新啟用 Skill"}
+           </button>`
+        : `<span style="font-size:12px;color:var(--text-dim)">此 Skill 屬於 ${s.scope}，請透過 Antigravity / Plugins Manager 管理</span>`;
+
+      $("detailActions").innerHTML = `
+        ${toggleBtn}
+        <button class="btn btn-sm" onclick="copyText('${escapeHtml(s.skill_file)}')">複製路徑</button>
+      `;
+
+      $("detailMeta").innerHTML = `
+        <dt>檔案</dt><dd>${escapeHtml(s.skill_file)}</dd>
+        <dt>更新時間</dt><dd>${escapeHtml(s.updated_at)} (${(s.size_bytes / 1024).toFixed(1)} KB)</dd>
+        <dt>描述</dt><dd style="font-family:var(--sans);color:var(--text-muted)">${escapeHtml(s.description)}</dd>
+      `;
+
+      if ((s.warnings || []).length) {
+        $("detailWarnings").style.display = "block";
+        $("detailWarnings").innerHTML = `
+          <div style="background:var(--rose-soft);border:1px solid rgba(251,113,133,0.4);border-radius:8px;padding:10px 12px;font-size:12.5px;color:#fecdd3">
+            <strong>Frontmatter 警告：</strong> ${s.warnings.map(escapeHtml).join("；")}
+          </div>`;
+      } else {
+        $("detailWarnings").style.display = "none";
+      }
+
+      const assetEntries = Object.entries(s.assets || {});
+      if (assetEntries.length) {
+        $("detailAssets").style.display = "block";
+        $("detailAssets").innerHTML = `
+          <div style="font-size:12px;color:var(--text-muted);margin-bottom:4px">附屬檔案：</div>
+          <div class="badges">${assetEntries.flatMap(([, files]) => files).map((f) => `<span class="badge badge-asset">${escapeHtml(f)}</span>`).join("")}</div>
+        `;
+      } else {
+        $("detailAssets").style.display = "none";
+      }
+
+      $("detailContentPreview").innerHTML = renderMarkdown(s.content || "");
+      $("detailContentRaw").textContent = s.content || "";
+      switchDetailTab(state.detailTab);
+    }
+
+    function switchDetailTab(tab) {
+      state.detailTab = tab;
+      $("tabPreview").classList.toggle("active", tab === "preview");
+      $("tabRaw").classList.toggle("active", tab === "raw");
+      $("detailContentPreview").style.display = tab === "preview" ? "block" : "none";
+      $("detailContentRaw").style.display = tab === "raw" ? "block" : "none";
+    }
+
+    async function copyText(text) {
+      try {
+        await navigator.clipboard.writeText(text);
+        showToast("已複製路徑到剪貼簿", "success");
+      } catch {
+        showToast("無法存取剪貼簿", "error");
+      }
+    }
+
+    // Git Modal
+    async function openGitModal() {
+      $("gitModalBackdrop").classList.add("open");
+      $("gitDiffSection").style.display = "none";
+      await loadGitStatus();
+      renderGitModal();
+    }
+
+    function closeGitModal() {
+      $("gitModalBackdrop").classList.remove("open");
+    }
+
+    function renderGitModal() {
+      const g = state.git;
+      if (!g || !g.is_repo) {
+        $("gitInfoBar").innerHTML = `<span style="color:var(--rose)">${escapeHtml((g && g.error) || "並非 Git 倉庫")}</span>`;
+        $("gitChangeList").innerHTML = "";
+        $("gitCommitList").innerHTML = "";
+        return;
+      }
+
+      $("gitRepoPath").textContent = g.path;
+      $("gitInfoBar").innerHTML = `
+        <div>
+          <strong>Branch:</strong> <span style="font-family:var(--mono);color:var(--accent)">${escapeHtml(g.branch)}</span>
+          ${g.remote_url ? `<span style="color:var(--text-dim);margin-left:10px;font-size:12px">${escapeHtml(g.remote_url)}</span>` : ""}
+        </div>
+        <div class="badges">
+          <span class="badge ${g.clean ? "badge-workspace" : "badge-disabled"}">${g.clean ? "Working tree clean" : `${g.changes.length} 變更`}</span>
+          <span class="badge badge-asset">↑ ${g.ahead} / ↓ ${g.behind}</span>
+        </div>
+      `;
+
+      const changes = g.changes || [];
+      if (changes.length === 0) {
+        $("gitChangeList").innerHTML = `<div style="font-size:12.5px;color:var(--text-dim);padding:8px 0">目前沒有未提交嘅改動。</div>`;
+      } else {
+        $("gitChangeList").innerHTML = changes
+          .map(
+            (c) => `
+            <div class="change-item" onclick="loadGitDiff('${encodeURIComponent(c.path)}')" title="點擊睇 Diff">
+              <span class="badge badge-disabled" style="min-width:28px;text-align:center">${escapeHtml(c.code)}</span>
+              <span>${escapeHtml(c.path)}</span>
+            </div>`
+          )
+          .join("");
+      }
+
+      $("gitCommitList").innerHTML = (state.commits || [])
+        .map(
+          (c) => `
+          <div class="commit-row">
+            <span class="commit-hash">${escapeHtml(c.hash)}</span>
+            <span>${escapeHtml(c.subject)}</span>
+            <span class="commit-date">${escapeHtml(c.relative_date)}</span>
+          </div>`
+        )
+        .join("");
+    }
+
+    async function loadGitDiff(encodedPath = "") {
+      const qs = encodedPath ? `?path=${encodedPath}` : "";
+      try {
+        const res = await api(`/api/git/diff${qs}`);
+        $("gitDiffPre").textContent = res.diff;
+        $("gitDiffSection").style.display = "block";
+      } catch (err) {
+        showToast(err.message, "error");
+      }
+    }
+
+    async function runGitAction(endpoint, payload, successLabel) {
+      try {
+        const res = await api(endpoint, {
+          method: "POST",
+          body: JSON.stringify(payload || {}),
+        });
+        if (res.status) state.git = res.status;
+        if (res.commits) state.commits = res.commits;
+        updateGitBadge();
+        renderGitModal();
+        await loadSkills();
+        showToast(res.output || successLabel, "success");
+      } catch (err) {
+        showToast(err.message, "error");
+      }
+    }
+
+    // Event wiring
+    $("searchInput").addEventListener("input", (e) => {
+      state.search = e.target.value;
+      renderSkills();
+    });
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "/" && document.activeElement.tagName !== "INPUT") {
+        e.preventDefault();
+        $("searchInput").focus();
+      } else if (e.key === "Escape") {
+        if ($("gitModalBackdrop").classList.contains("open")) closeGitModal();
+        else closeDetail();
+      }
+    });
+
+    $("scopeFilters").addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-scope]");
+      if (!btn) return;
+      state.scopeFilter = btn.dataset.scope;
+      $("scopeFilters").querySelectorAll(".pill").forEach((p) => p.classList.toggle("active", p === btn));
+      renderSkills();
+    });
+
+    $("statusFilters").addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-status]");
+      if (!btn) return;
+      state.statusFilter = btn.dataset.status;
+      $("statusFilters").querySelectorAll(".pill").forEach((p) => p.classList.toggle("active", p === btn));
+      renderSkills();
+    });
+
+    $("loadWorkspaceBtn").addEventListener("click", async () => {
+      state.workspace = $("workspaceInput").value.trim();
+      await loadSkills();
+      showToast(state.workspace ? `已載入 Workspace：${state.workspace}` : "已清除 Workspace 篩選", "info");
+    });
+
+    $("workspaceInput").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") $("loadWorkspaceBtn").click();
+    });
+
+    $("refreshBtn").addEventListener("click", async () => {
+      await Promise.all([loadSkills(), loadGitStatus()]);
+      showToast("已重新掃描 Skills", "info");
+    });
+
+    $("closeDetailBtn").addEventListener("click", closeDetail);
+    $("tabPreview").addEventListener("click", () => switchDetailTab("preview"));
+    $("tabRaw").addEventListener("click", () => switchDetailTab("raw"));
+
+    $("openGitBtn").addEventListener("click", openGitModal);
+    $("closeGitBtn").addEventListener("click", closeGitModal);
+    $("gitModalBackdrop").addEventListener("click", (e) => {
+      if (e.target === $("gitModalBackdrop")) closeGitModal();
+    });
+    $("hideDiffBtn").addEventListener("click", () => { $("gitDiffSection").style.display = "none"; });
+    $("gitDiffAllBtn").addEventListener("click", () => loadGitDiff(""));
+    $("gitFetchBtn").addEventListener("click", () => runGitAction("/api/git/fetch", {}, "Fetch 完成"));
+    $("gitPullBtn").addEventListener("click", () => runGitAction("/api/git/pull", {}, "Pull 完成"));
+    $("gitCommitOnlyBtn").addEventListener("click", () => {
+      const msg = $("gitCommitMsg").value.trim() || "chore(skills): update antigravity skills";
+      runGitAction("/api/git/sync", { message: msg, push: false }, "Commit 完成");
+      $("gitCommitMsg").value = "";
+    });
+    $("gitSyncBtn").addEventListener("click", () => {
+      const msg = $("gitCommitMsg").value.trim() || "chore(skills): sync antigravity skills";
+      runGitAction("/api/git/sync", { message: msg, push: true }, "Commit & Push 完成");
+      $("gitCommitMsg").value = "";
+    });
+
+    // Initial load
+    Promise.all([loadSkills(), loadGitStatus()]).catch((err) => showToast(err.message, "error"));
+  </script>
+</body>
+</html>
