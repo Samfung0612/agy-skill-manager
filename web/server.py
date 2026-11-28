@@ -1,9 +1,11 @@
-"""Local HTTP server for Antigravity Skill Manager Web UI."""
+"""Local HTTP server for Universal Agent Skill Manager Web UI."""
 
 from __future__ import annotations
 
 import json
+import os
 import sys
+import threading
 import urllib.parse
 import webbrowser
 from http import HTTPStatus
@@ -11,14 +13,31 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Dict, Optional
 
+from core.config import (
+    add_target,
+    detect_available_targets,
+    get_config_file,
+    get_pid_file,
+    load_config,
+    remove_target,
+    update_library_path,
+)
 from core.git_sync import (
     GitError,
+    add_to_gitignore,
     get_git_diff,
     get_git_log,
     get_git_status,
     git_commit_and_push,
     git_fetch,
     git_pull,
+)
+from core.linker import (
+    LinkError,
+    adopt_skill_to_library,
+    disable_skill_on_target,
+    enable_skill_on_target,
+    inspect_target_migration,
 )
 from core.scanner import find_skill, read_skill_content, scan_all_skills
 from core.toggler import ToggleError, set_skill_enabled
@@ -28,9 +47,9 @@ INDEX_HTML_PATH = Path(__file__).parent / "index.html"
 
 class SkillManagerHandler(BaseHTTPRequestHandler):
     default_workspace: Optional[str] = None
+    http_server_ref: Optional[ThreadingHTTPServer] = None
 
     def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
-        # Quiet request logging unless verbose needed
         pass
 
     def _send_json(self, payload: Any, status: int = HTTPStatus.OK) -> None:
@@ -80,21 +99,50 @@ class SkillManagerHandler(BaseHTTPRequestHandler):
             self._send_html(INDEX_HTML_PATH.read_bytes())
             return
 
+        if path == "/api/config":
+            cfg = load_config()
+            lib = cfg.resolved_library_path()
+            self._send_json(
+                {
+                    "config_file": str(get_config_file()),
+                    "library_path": cfg.library_path,
+                    "resolved_library_path": str(lib) if lib else "",
+                    "library_exists": bool(lib and lib.is_dir()),
+                    "targets": [
+                        {
+                            "id": t.id,
+                            "name": t.name,
+                            "path": t.path,
+                            "resolved_path": str(t.resolved_path()),
+                            "exists": t.resolved_path().is_dir(),
+                            "mode": t.mode,
+                        }
+                        for t in cfg.targets
+                    ],
+                    "detected_targets": detect_available_targets(),
+                }
+            )
+            return
+
         if path == "/api/skills":
+            cfg = load_config()
+            lib = cfg.resolved_library_path()
             workspace = self._resolve_workspace(query)
-            skills = scan_all_skills(workspace=workspace)
+            skills = scan_all_skills(workspace=workspace, cfg=cfg)
             counts = {
                 "total": len(skills),
-                "global": sum(1 for s in skills if s.scope == "global"),
+                "library": sum(1 for s in skills if s.scope == "library"),
+                "target_local": sum(1 for s in skills if s.scope == "target_local"),
                 "builtin": sum(1 for s in skills if s.scope == "builtin"),
                 "plugin": sum(1 for s in skills if s.scope == "plugin"),
                 "workspace": sum(1 for s in skills if s.scope == "workspace"),
-                "enabled": sum(1 for s in skills if s.enabled),
-                "disabled": sum(1 for s in skills if not s.enabled),
             }
             self._send_json(
                 {
+                    "library_configured": bool(lib and lib.is_dir()),
+                    "library_path": str(lib) if lib else "",
                     "workspace": workspace or "",
+                    "targets": [{"id": t.id, "name": t.name, "path": t.path, "mode": t.mode} for t in cfg.targets],
                     "counts": counts,
                     "skills": [s.to_dict() for s in skills],
                 }
@@ -110,6 +158,15 @@ class SkillManagerHandler(BaseHTTPRequestHandler):
                 return
             content = read_skill_content(skill)
             self._send_json(skill.to_dict(include_body=True, full_content=content))
+            return
+
+        if path.startswith("/api/targets/") and path.endswith("/migration"):
+            target_id = urllib.parse.unquote(path[len("/api/targets/") : -len("/migration")])
+            try:
+                report = inspect_target_migration(target_id)
+                self._send_json(report)
+            except LinkError as exc:
+                self._send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
             return
 
         if path == "/api/git/status":
@@ -129,12 +186,97 @@ class SkillManagerHandler(BaseHTTPRequestHandler):
 
         self._send_json({"error": "Not found"}, HTTPStatus.NOT_FOUND)
 
+    def do_DELETE(self) -> None:  # noqa: N802
+        parsed = urllib.parse.urlparse(self.path)
+        path = parsed.path
+
+        if path.startswith("/api/config/targets/"):
+            target_id = urllib.parse.unquote(path[len("/api/config/targets/") :])
+            cfg = remove_target(target_id)
+            self._send_json({"ok": True, "targets": [t.id for t in cfg.targets]})
+            return
+
+        self._send_json({"error": "Not found"}, HTTPStatus.NOT_FOUND)
+
     def do_POST(self) -> None:  # noqa: N802
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
         query = urllib.parse.parse_qs(parsed.query)
         body = self._read_json_body()
 
+        if path == "/api/server/shutdown":
+            self._send_json({"ok": True, "message": "Server shutting down..."})
+            srv = self.http_server_ref
+            if srv is not None:
+                threading.Thread(target=srv.shutdown, daemon=True).start()
+            return
+
+        if path == "/api/config/library":
+            raw_path = str(body.get("library_path") or "").strip()
+            if not raw_path:
+                self._send_json({"error": "library_path is required"}, HTTPStatus.BAD_REQUEST)
+                return
+            resolved = Path(raw_path).expanduser().resolve()
+            if not resolved.is_dir():
+                if body.get("create"):
+                    resolved.mkdir(parents=True, exist_ok=True)
+                else:
+                    self._send_json(
+                        {"error": f"Directory does not exist: {resolved}"},
+                        HTTPStatus.BAD_REQUEST,
+                    )
+                    return
+            cfg = update_library_path(raw_path)
+            self._send_json({"ok": True, "library_path": cfg.library_path, "resolved": str(resolved)})
+            return
+
+        if path == "/api/config/targets":
+            name = str(body.get("name") or "").strip()
+            t_path = str(body.get("path") or "").strip()
+            t_id = str(body.get("id") or "").strip() or None
+            mode = str(body.get("mode") or "symlink").strip()
+            if not name or not t_path:
+                self._send_json({"error": "Both 'name' and 'path' are required"}, HTTPStatus.BAD_REQUEST)
+                return
+            cfg = add_target(name=name, path=t_path, target_id=t_id, mode=mode)
+            self._send_json({"ok": True, "targets": [t.id for t in cfg.targets]})
+            return
+
+        # Symlink toggle: POST /api/targets/<target_id>/skills/<folder_name>
+        if path.startswith("/api/targets/") and "/skills/" in path:
+            rest = path[len("/api/targets/") :]
+            target_id_raw, folder_raw = rest.split("/skills/", 1)
+            target_id = urllib.parse.unquote(target_id_raw)
+            folder_name = urllib.parse.unquote(folder_raw)
+            if "enabled" not in body:
+                self._send_json({"error": "Missing 'enabled' boolean"}, HTTPStatus.BAD_REQUEST)
+                return
+            try:
+                if bool(body["enabled"]):
+                    res = enable_skill_on_target(folder_name, target_id)
+                else:
+                    res = disable_skill_on_target(folder_name, target_id)
+                self._send_json(res)
+            except LinkError as exc:
+                self._send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+            return
+
+        # Adopt local dir into Central Library & convert to symlink
+        if path.startswith("/api/targets/") and path.endswith("/adopt"):
+            target_id = urllib.parse.unquote(path[len("/api/targets/") : -len("/adopt")])
+            folder_name = str(body.get("folder_name") or "").strip()
+            overwrite = bool(body.get("overwrite_library", False))
+            if not folder_name:
+                self._send_json({"error": "folder_name is required"}, HTTPStatus.BAD_REQUEST)
+                return
+            try:
+                res = adopt_skill_to_library(folder_name, target_id, overwrite_library=overwrite)
+                self._send_json(res)
+            except LinkError as exc:
+                self._send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+            return
+
+        # Legacy/workspace toggle: SKILL.md <-> SKILL.md.disabled
         if path.startswith("/api/skills/") and path.endswith("/toggle"):
             skill_id = urllib.parse.unquote(path[len("/api/skills/") : -len("/toggle")])
             workspace = self._resolve_workspace(query, body)
@@ -153,10 +295,22 @@ class SkillManagerHandler(BaseHTTPRequestHandler):
                         "ok": True,
                         "changed": changed,
                         "skill": updated.to_dict(include_body=True, full_content=content),
-                        "git": get_git_status(),
                     }
                 )
             except ToggleError as exc:
+                self._send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+            return
+
+        if path == "/api/git/gitignore":
+            paths = body.get("paths") or []
+            if not isinstance(paths, list) or not paths:
+                self._send_json({"error": "paths array is required"}, HTTPStatus.BAD_REQUEST)
+                return
+            try:
+                res = add_to_gitignore([str(p) for p in paths])
+                res["status"] = get_git_status()
+                self._send_json(res)
+            except GitError as exc:
                 self._send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
             return
 
@@ -180,10 +334,15 @@ class SkillManagerHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/git/sync":
-            message = str(body.get("message") or "chore(skills): sync antigravity skills")
+            message = str(body.get("message") or "chore(skills): sync skills")
             push = bool(body.get("push", True))
+            allow_sensitive = bool(body.get("allow_sensitive", False))
             try:
-                result = git_commit_and_push(message=message, push=push)
+                result = git_commit_and_push(
+                    message=message,
+                    push=push,
+                    allow_sensitive=allow_sensitive,
+                )
                 result["status"] = get_git_status()
                 result["commits"] = get_git_log(limit=12)
                 self._send_json(result)
@@ -194,6 +353,25 @@ class SkillManagerHandler(BaseHTTPRequestHandler):
         self._send_json({"error": "Not found"}, HTTPStatus.NOT_FOUND)
 
 
+def _write_pid_file(host: str, port: int) -> Path:
+    pid_file = get_pid_file()
+    pid_file.parent.mkdir(parents=True, exist_ok=True)
+    pid_file.write_text(
+        json.dumps({"pid": os.getpid(), "host": host, "port": port}),
+        encoding="utf-8",
+    )
+    return pid_file
+
+
+def _remove_pid_file() -> None:
+    pid_file = get_pid_file()
+    try:
+        if pid_file.is_file():
+            pid_file.unlink()
+    except OSError:
+        pass
+
+
 def run_server(
     host: str = "127.0.0.1",
     port: int = 8765,
@@ -202,11 +380,14 @@ def run_server(
 ) -> None:
     SkillManagerHandler.default_workspace = workspace
     server = ThreadingHTTPServer((host, port), SkillManagerHandler)
+    SkillManagerHandler.http_server_ref = server
+    _write_pid_file(host, port)
+
     url = f"http://{host}:{port}"
-    print(f"Antigravity Skill Manager running at {url}")
+    print(f"Universal Agent Skill Manager running at {url} (PID {os.getpid()})")
     if workspace:
         print(f"Workspace: {workspace}")
-    print("Press Ctrl+C to stop.")
+    print("Press Ctrl+C, click 'Stop Server' in Web UI, or run 'agy_skills.py stop' to exit.")
     if open_browser:
         webbrowser.open(url)
     try:
@@ -215,4 +396,5 @@ def run_server(
         print("\nStopped.")
     finally:
         server.server_close()
+        _remove_pid_file()
         sys.exit(0)
